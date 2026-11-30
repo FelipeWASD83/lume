@@ -9,6 +9,12 @@ using PlaybackStatus = Windows.Media.Control.GlobalSystemMediaTransportControlsS
 
 namespace Lume;
 
+/// <summary>What one of Lume's own library tabs (the Spotify or Apple Music web player) is playing.</summary>
+internal sealed record EmbeddedState(
+    string Service, string Name, string Title, string Artist, string Album, string? Art,
+    bool Playing, double? Position, double? Duration, double Rate, long At,
+    bool CanPlay, bool CanNext, bool CanPrev, bool CanSeek);
+
 /// <summary>
 /// Decides what Lume shows and keeps it current. The source is the Windows media controls (the same list the volume
 /// flyout shows: Spotify, browsers, the Media Player and most players), which carry title, artist, cover, position
@@ -30,6 +36,20 @@ internal sealed class MediaWatcher
     AudibleApp? _fallback;
     DateTime _fallbackSeen = DateTime.MinValue;
     DateTime _lastPropsPoll = DateTime.MinValue;
+    readonly Dictionary<string, EmbeddedState> _embedded = new();
+    readonly Dictionary<string, DateTime> _embeddedSeen = new();
+    readonly Dictionary<string, DateTime> _embeddedPlayedAt = new();
+    readonly Dictionary<string, string> _serviceIcons = new();
+    DateTime _sessionPlayedAt = DateTime.MinValue;
+    string? _shownEmbedded;
+    string _embeddedArtKey = "";
+    static readonly System.Net.Http.HttpClient ArtHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    /// <summary>Runs a button on a library tab (service id, action, value); set by <see cref="LibraryViews"/>.</summary>
+    public Func<string, string, double, Task<bool>>? EmbeddedCommand { get; set; }
+
+    /// <summary>True for processes of Lume's own WebView2 (their sound is a library tab, not another app).</summary>
+    public Func<int, bool> IsOwnProcess { get; set; } = _ => false;
 
     sealed class Props
     {
@@ -117,8 +137,9 @@ internal sealed class MediaWatcher
         MediaSession? current = null;
         try
         {
-            sessions = _manager.GetSessions();
+            sessions = _manager.GetSessions().Where(s => !IsLumeSession(s)).ToList();
             current = _manager.GetCurrentSession();
+            if (current != null && IsLumeSession(current)) current = null;
         }
         catch { return null; }
         // Stick with what is on screen while it keeps playing, so two players do not make it flicker.
@@ -128,6 +149,100 @@ internal sealed class MediaWatcher
         if (playing != null) return playing;
         if (_shown != null && sessions.Contains(_shown)) return _shown;
         return current ?? sessions.FirstOrDefault();
+    }
+
+    static bool IsLumeSession(MediaSession s)
+    {
+        string id = s.SourceAppUserModelId ?? "";
+        return id.Equals("Lume", StringComparison.OrdinalIgnoreCase) || id.Equals("Lume.exe", StringComparison.OrdinalIgnoreCase)
+            || id.EndsWith("\\Lume.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Called on the UI thread with each report from a library tab.</summary>
+    public void SetEmbedded(EmbeddedState state)
+    {
+        _embedded[state.Service] = state;
+        _embeddedSeen[state.Service] = DateTime.UtcNow;
+        if (state.Playing) _embeddedPlayedAt[state.Service] = DateTime.UtcNow;
+        Refresh();
+    }
+
+    /// <summary>The tab left its site, crashed or was closed: what it reported no longer holds.</summary>
+    public void ClearEmbedded(string? service = null)
+    {
+        foreach (var key in _embedded.Keys.Where(k => service == null || k == service).ToList())
+        {
+            _embedded.Remove(key);
+            _embeddedSeen.Remove(key);
+        }
+        Refresh();
+    }
+
+    public void SetServiceIcon(string service, string dataUrl)
+    {
+        _serviceIcons[service] = dataUrl;
+        Refresh();
+    }
+
+    /// <summary>The library tab to show: one that plays, else the last one that played if nothing else did since.</summary>
+    EmbeddedState? ChooseEmbedded(bool sessionPlaying)
+    {
+        // The bridge reports at least every 2 s; a tab silent for longer is no longer playing (it hung or died).
+        var withTrack = _embedded.Values.Where(e => e.Title != "")
+            .Select(e => _embeddedSeen.TryGetValue(e.Service, out var seen) && (DateTime.UtcNow - seen).TotalSeconds > 5 && e.Playing
+                ? e with { Playing = false } : e)
+            .ToList();
+        var playing = withTrack.Where(e => e.Playing)
+            .OrderByDescending(e => e.Service == _shownEmbedded).FirstOrDefault();
+        if (playing != null) return playing;
+        if (sessionPlaying) return null;
+        var recent = withTrack
+            .Select(e => (e, at: _embeddedPlayedAt.TryGetValue(e.Service, out var t) ? t : DateTime.MinValue))
+            .Where(x => x.at > DateTime.MinValue && x.at >= _sessionPlayedAt)
+            .OrderByDescending(x => x.at).FirstOrDefault();
+        return recent.e;
+    }
+
+    JsonObject DescribeEmbedded(EmbeddedState e)
+    {
+        string id = "embed:" + e.Service + "|" + e.Title + "|" + e.Artist + "|" + e.Album;
+        string artKey = id + "|" + e.Art;
+        if (artKey != _embeddedArtKey)
+        {
+            _embeddedArtKey = artKey;
+            _artRequested = id;
+            _ = LoadArt(id, e.Art == null ? null : () => DownloadArt(e.Art), force: true);
+        }
+        double duration = e.Duration is > 0 ? e.Duration.Value : 0;
+        return new JsonObject
+        {
+            ["type"] = "media",
+            ["kind"] = "session",
+            ["id"] = id,
+            ["loaded"] = true,
+            ["title"] = e.Title,
+            ["artist"] = e.Artist,
+            ["album"] = e.Album,
+            ["app"] = new JsonObject { ["name"] = e.Name, ["icon"] = _serviceIcons.TryGetValue(e.Service, out var icon) ? icon : null },
+            ["playing"] = e.Playing,
+            ["position"] = Math.Round(Math.Clamp(e.Position ?? 0, 0, duration > 0 ? duration : double.MaxValue), 2),
+            ["duration"] = Math.Round(duration, 2),
+            ["updatedAt"] = e.At,
+            ["rate"] = e.Rate,
+            ["canPlayPause"] = e.CanPlay,
+            ["canNext"] = e.CanNext,
+            ["canPrev"] = e.CanPrev,
+            ["canSeek"] = e.CanSeek && duration > 0,
+            ["embedded"] = e.Service,
+        };
+    }
+
+    static async Task<byte[]?> DownloadArt(string url)
+    {
+        using var resp = await ArtHttp.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+        if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentLength > 16 * 1024 * 1024) return null;
+        var bytes = await resp.Content.ReadAsByteArrayAsync();
+        return bytes.Length is > 0 and <= 16 * 1024 * 1024 ? bytes : null;
     }
 
     void Refresh()
@@ -140,13 +255,16 @@ internal sealed class MediaWatcher
     {
         var session = Choose();
         bool sessionPlaying = session != null && Status(session) == PlaybackStatus.Playing;
+        if (sessionPlaying) _sessionPlayedAt = DateTime.UtcNow;
+        var embedded = ChooseEmbedded(sessionPlaying);
+        _shownEmbedded = embedded?.Service;
 
         // Something audible that is not the chosen media session gets the screen when that session is not playing.
         AudibleApp? loud = null;
-        if (!sessionPlaying)
+        if (!sessionPlaying && embedded?.Playing != true)
         {
             string skip = session != null ? AppIdentity.ForMediaSession(session.SourceAppUserModelId).Key : "";
-            loud = _audible.Where(a => a.Peak > 0.01f && AppIdentity.Normalize(a.ProcessName) != skip)
+            loud = _audible.Where(a => a.Peak > 0.01f && AppIdentity.Normalize(a.ProcessName) != skip && !IsOwnProcess(a.ProcessId))
                            .OrderByDescending(a => a.Peak).FirstOrDefault();
             if (loud != null) { _fallback = loud; _fallbackSeen = DateTime.UtcNow; }
             else if (_fallback != null && (DateTime.UtcNow - _fallbackSeen).TotalSeconds < 3) loud = _fallback;
@@ -154,7 +272,12 @@ internal sealed class MediaWatcher
         }
 
         JsonObject state;
-        if (loud != null)
+        if (embedded != null)
+        {
+            _shown = null;
+            state = DescribeEmbedded(embedded);
+        }
+        else if (loud != null)
         {
             _shown = null;
             var label = AppIdentity.ForProcess(loud.ProcessId, loud.ProcessName);
@@ -214,7 +337,7 @@ internal sealed class MediaWatcher
         if (p.Loaded && id != _artRequested)
         {
             _artRequested = id;
-            _ = LoadArt(id, p.Thumbnail);
+            _ = LoadArt(id, Reader(p.Thumbnail));
         }
 
         return new JsonObject
@@ -262,19 +385,18 @@ internal sealed class MediaWatcher
         {
             var label = AppIdentity.ForMediaSession(s.SourceAppUserModelId);
             _artRequested = label.Key + "|" + p.Title + "|" + p.Artist + "|" + p.Album;
-            await LoadArt(_artRequested, p.Thumbnail);
+            await LoadArt(_artRequested, Reader(p.Thumbnail));
         }
         Refresh();
     }
 
-    async Task LoadArt(string key, IRandomAccessStreamReference? thumb)
+    static Func<Task<byte[]?>>? Reader(IRandomAccessStreamReference? thumb)
     {
-        int token = ++_artToken;
-        if (thumb == null) { SendArt(key, null); return; }
-        try
+        if (thumb == null) return null;
+        return async () =>
         {
             using var stream = await thumb.OpenReadAsync();
-            if (stream.Size == 0 || stream.Size > 16 * 1024 * 1024) { SendArt(key, null); return; }
+            if (stream.Size == 0 || stream.Size > 16 * 1024 * 1024) return null;
             var bytes = new byte[stream.Size];
             int read = 0;
             using (var s = stream.AsStreamForRead())
@@ -286,8 +408,20 @@ internal sealed class MediaWatcher
                     read += n;
                 }
             }
-            if (token != _artToken) return;
             if (read < bytes.Length) throw new IOException($"cover stream ended at {read} of {bytes.Length} bytes");
+            return bytes;
+        };
+    }
+
+    async Task LoadArt(string key, Func<Task<byte[]?>>? read, bool force = false)
+    {
+        int token = ++_artToken;
+        if (read == null) { SendArt(key, null, force); return; }
+        try
+        {
+            var bytes = await read();
+            if (token != _artToken) return;
+            if (bytes == null) { SendArt(key, null); return; }
             string hash = Convert.ToHexString(SHA1.HashData(bytes));
             if (key == _artKey && hash == _artHash) return;
             string type = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 ? "image/png"
@@ -298,7 +432,7 @@ internal sealed class MediaWatcher
         catch (Exception e)
         {
             Log.Write("cover: " + e.Message);
-            SendArt(key, null);
+            if (token == _artToken) SendArt(key, null);
         }
     }
 
@@ -331,6 +465,14 @@ internal sealed class MediaWatcher
     /// <summary>Play/pause, next, previous and seek, aimed at the media session on screen.</summary>
     public async Task Command(string name, double value)
     {
+        if (_shownEmbedded != null && EmbeddedCommand != null)
+        {
+            bool ok = await EmbeddedCommand(_shownEmbedded, name, value);
+            if (!ok) Log.Write($"library command {name} found no handler");
+            _lastState = "";
+            Refresh();
+            return;
+        }
         var s = _shown;
         if (s == null) return;
         try

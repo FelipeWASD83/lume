@@ -15,7 +15,8 @@ using Microsoft.Web.WebView2.Wpf;
 namespace Lume;
 
 /// <summary>Options for the automated screenshot mode (Lume.exe --capture out.png ...).</summary>
-internal sealed record CaptureOptions(string Png, int Width, int Height, string? Demo, double WaitSeconds, string Report);
+internal sealed record CaptureOptions(string Png, int Width, int Height, string? Demo, double WaitSeconds, string Report,
+    string? Library = null, string? LibraryUrl = null, string? FakeLibrary = null, string? Act = null);
 
 /// <summary>
 /// The player window: a frameless WPF window (Windows 11 rounds the corners and draws the shadow) holding a WebView2
@@ -30,6 +31,11 @@ internal sealed class MainWindow : Window
     WebView2 _web;
     int _restarts;
     readonly Border _root;
+    readonly Grid _stack = new();
+    // The library tabs sit over the page, below its 44 px top bar (the page keeps drawing the bar and its tabs).
+    readonly Grid _libraryHost = new() { Margin = new Thickness(0, 44, 0, 0), Visibility = Visibility.Collapsed };
+    CoreWebView2Environment? _env;
+    LibraryViews? _library;
     readonly Config _config;
     readonly CaptureOptions? _capture;
     readonly string? _postUpdateMarker;
@@ -80,7 +86,9 @@ internal sealed class MainWindow : Window
         else PlaceFromConfig();
 
         _web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0b, 0x0b, 0x0d) };
-        _root = new Border { Padding = new Thickness(Rim), Background = new SolidColorBrush(Background0), Child = _web };
+        _stack.Children.Add(_web);
+        _stack.Children.Add(_libraryHost);
+        _root = new Border { Padding = new Thickness(Rim), Background = new SolidColorBrush(Background0), Child = _stack };
         Content = _root;
 
         SourceInitialized += (_, _) =>
@@ -163,6 +171,8 @@ internal sealed class MainWindow : Window
         if (!await OpenPage()) return;
         if (_capture?.Demo != null) return;
         _media = new MediaWatcher(Dispatcher, Send);
+        _media.IsOwnProcess = pid => LibraryViews.IsOwnProcess(pid, BrowserPid());
+        _library = new LibraryViews(_libraryHost, () => _env, _media, muted: _capture != null) { TestFolder = _capture?.FakeLibrary };
         _audio = new AudioEngine(OnBands, apps => _media.SetAudibleApps(apps));
         _audio.Start();
         await _media.StartAsync();
@@ -176,9 +186,13 @@ internal sealed class MainWindow : Window
     {
         if (_closed || ++_restarts > 5) return;
         _pageReady = false;
+        // A dead browser's environment is not reused: the page and the tabs start on a fresh one.
+        _env = null;
+        _library?.Reset();
         var old = _web;
         _web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0b, 0x0b, 0x0d) };
-        _root.Child = _web;
+        _stack.Children.Remove(old);
+        _stack.Children.Insert(0, _web);
         try { old.Dispose(); } catch { }
         await Task.Delay(500);
         await OpenPage();
@@ -191,8 +205,8 @@ internal sealed class MainWindow : Window
             var options = new CoreWebView2EnvironmentOptions();
             if (_capture != null)
                 // Off screen, Chromium would think the window is hidden and stop drawing.
-                options.AdditionalBrowserArguments = "--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding";
-            var env = await CoreWebView2Environment.CreateAsync(null, AppInfo.WebViewData, options);
+                options.AdditionalBrowserArguments = "--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required";
+            var env = _env ??= await CoreWebView2Environment.CreateAsync(null, AppInfo.WebViewData, options);
             await _web.EnsureCoreWebView2Async(env);
             var w = _web.CoreWebView2;
             bool dev = AppInfo.IsDevelopmentCopy();
@@ -228,6 +242,12 @@ internal sealed class MainWindow : Window
             return false;
         }
         return true;
+    }
+
+    int BrowserPid()
+    {
+        try { return (int)(_web.CoreWebView2?.BrowserProcessId ?? 0); }
+        catch { return 0; }
     }
 
     void OnBands(float[] bands, float level)
@@ -276,9 +296,22 @@ internal sealed class MainWindow : Window
                 }.ToJsonString());
                 foreach (var t in new[] { "media", "art" })
                     if (_lastByType.TryGetValue(t, out var last)) _web.CoreWebView2.PostWebMessageAsJson(last);
+                if (_library != null)
+                {
+                    // A reloaded page starts on "now playing"; tell it which tab is really open and uncover it.
+                    _library.SetCovered(false);
+                    _ = _library.Show(_library.Current); // reopens the tab if a browser restart dropped it
+                    _web.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["type"] = "view", ["name"] = _library.Current }.ToJsonString());
+                }
                 if (_postUpdateMarker != null)
                     try { File.WriteAllText(_postUpdateMarker, version); } catch (Exception e) { Log.Write("marker: " + e.Message); }
                 if (_capture != null) _ = CaptureAndClose();
+                break;
+            case "overlay":
+                _library?.SetCovered(m?["open"]?.GetValue<bool>() == true);
+                break;
+            case "view":
+                if (_library != null) await _library.Show(m?["name"]?.GetValue<string>() ?? "now");
                 break;
             case "cmd":
                 if (_media != null)
@@ -326,11 +359,37 @@ internal sealed class MainWindow : Window
     async Task CaptureAndClose()
     {
         var c = _capture!;
+        WebView2? shot = null;
+        if (c.Library != null && _library != null)
+        {
+            var service = LibraryViews.Services.FirstOrDefault(x => x.Id == c.Library);
+            if (service != null)
+            {
+                shot = await _library.Open(service, c.LibraryUrl);
+                await _library.Show(service.Id);
+                _web.CoreWebView2?.PostWebMessageAsJson(new JsonObject { ["type"] = "view", ["name"] = service.Id }.ToJsonString());
+            }
+        }
         await Task.Delay(TimeSpan.FromSeconds(c.WaitSeconds));
         var report = new JsonObject();
+        if (c.Act != null && _media != null)
+        {
+            // Press one of Lume's buttons the way the page does, then give the player a moment to answer.
+            report["stateBeforeAct"] = JsonNode.Parse(_media.LastState == "" ? "null" : _media.LastState);
+            var parts = c.Act.Split(':');
+            await _media.Command(parts[0], parts.Length > 1 ? double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) : 0);
+            await Task.Delay(1500);
+        }
         try
         {
-            string fps = await _web.CoreWebView2.ExecuteScriptAsync("JSON.stringify(window.lumeStats ? window.lumeStats() : null)");
+            if (shot?.CoreWebView2 != null)
+            {
+                report["libraryUrl"] = shot.CoreWebView2.Source;
+                report["libraryTitle"] = shot.CoreWebView2.DocumentTitle;
+                await using (var lib = File.Create(Path.ChangeExtension(c.Png, ".library.png")))
+                    await shot.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, lib);
+            }
+            string fps = await _web.CoreWebView2!.ExecuteScriptAsync("JSON.stringify(window.lumeStats ? window.lumeStats() : null)");
             report["stats"] = JsonNode.Parse(JsonNode.Parse(fps)?.GetValue<string>() ?? "null");
             if (_media != null) report["sessions"] = await _media.DescribeAll();
             if (_media != null) report["state"] = JsonNode.Parse(_media.LastState == "" ? "null" : _media.LastState);

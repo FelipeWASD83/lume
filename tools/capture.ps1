@@ -25,7 +25,16 @@ $shots = @(
     @{ name = 'demo-landscape'; size = '980x560'; demo = '1' },
     @{ name = 'demo-app'; size = '460x760'; demo = 'app' },
     @{ name = 'demo-idle'; size = '460x760'; demo = 'idle' },
-    @{ name = 'live'; size = '460x760'; demo = $null }
+    @{ name = 'live'; size = '460x760'; demo = $null },
+    # The library bridge: a stand-in player served as open.spotify.com (tests\fake-player), then Lume's "next"
+    # button; it must end on the stand-in's second track.
+    @{ name = 'bridge'; size = '460x760'; demo = $null; expect = 'Segunda faixa';
+       extra = @('--library', 'spotify', '--library-url', 'https://open.spotify.com/index.html',
+                 '--fake-library', (Join-Path $root 'tests\fake-player'), '--act', 'next') },
+    # Lume's play/pause on the same stand-in, which also runs a muted loop: it must end paused.
+    @{ name = 'bridge-pause'; size = '460x760'; demo = $null; expectPaused = $true;
+       extra = @('--library', 'spotify', '--library-url', 'https://open.spotify.com/index.html',
+                 '--fake-library', (Join-Path $root 'tests\fake-player'), '--act', 'toggle') }
 )
 $failed = 0
 foreach ($s in $shots) {
@@ -33,12 +42,22 @@ foreach ($s in $shots) {
     $png = Join-Path $out "$($s.name).png"
     $argList = @('--capture', $png, '--size', $s.size, '--wait', '5')
     if ($s.demo) { $argList += @('--demo', $s.demo) }
+    if ($s.extra) { $argList += $s.extra }
     # Windows PowerShell joins the list without quotes, and this folder has a space in its path.
     $quoted = $argList | ForEach-Object { '"' + $_ + '"' }
     $p = Start-Process $exe.FullName -ArgumentList $quoted -PassThru -Wait
     $report = Join-Path $out "$($s.name).json"
     $fps = if (Test-Path $report) { (Get-Content $report -Raw | ConvertFrom-Json).stats.medianFps } else { $null }
     if ($p.ExitCode -ne 0) { $failed++ }
-    '{0,-18} exit {1}  median fps {2}' -f $s.name, $p.ExitCode, $(if ($fps) { [math]::Round($fps) } else { '?' })
+    $check = ''
+    if ($s.expect) {
+        $title = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).state.title } else { $null }
+        if ($title -eq $s.expect) { $check = '  bridge ok' } else { $check = "  BRIDGE FAILED (title: $title)"; $failed++ }
+    }
+    if ($s.expectPaused) {
+        $st = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).state } else { $null }
+        if ($st -and $st.embedded -eq 'spotify' -and $st.playing -eq $false) { $check = '  pause ok' } else { $check = "  PAUSE FAILED (playing: $($st.playing))"; $failed++ }
+    }
+    '{0,-18} exit {1}  median fps {2}{3}' -f $s.name, $p.ExitCode, $(if ($fps) { [math]::Round($fps) } else { '?' }), $check
 }
 if ($failed) { exit 1 }

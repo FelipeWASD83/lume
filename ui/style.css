@@ -137,28 +137,58 @@ body.is-app { --glow-strength: 0.5; --wash-strength: 0.1; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--sp-2) 0 var(--sp-4);
+  padding: 0 var(--sp-2) 0 var(--sp-2);
   -webkit-app-region: drag;
   app-region: drag;
 }
+
+/* The views: what is playing, and the two library tabs (the services' own web players). */
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 0 0 1px var(--line);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.tab {
+  height: 26px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--size-label);
+  font-weight: 600;
+  color: var(--text-weak);
+  white-space: nowrap;
+  transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.tab:hover { color: var(--text-strong); background: rgba(255, 255, 255, 0.06); }
+.tab.is-active { color: var(--text-strong); background: rgba(255, 255, 255, 0.13); }
+
+/* While a library tab is open, its web player covers everything below the bar. */
+body.is-library .player { visibility: hidden; }
+body.is-library .bar { background: var(--bg); }
 
 .source {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   min-width: 0;
-  font-size: var(--size-label);
+  margin: calc(var(--sp-2) * var(--s)) 0 0;
+  font-size: var(--size-small);
   font-weight: 550;
-  color: var(--text-weak);
-  letter-spacing: 0.01em;
+  color: var(--text-faint);
   opacity: 1;
   transition: opacity var(--normal) ease;
 }
 
 .source-icon {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
+  width: calc(14px * var(--s));
+  height: calc(14px * var(--s));
+  border-radius: 3px;
   flex: none;
 }
 

@@ -15,10 +15,11 @@
   </div>
 
   <header class="bar">
-    <div class="source" id="source">
-      <img class="source-icon" id="source-icon" alt="">
-      <span class="source-name" id="source-name"></span>
-    </div>
+    <nav class="tabs" id="tabs">
+      <button class="tab is-active" data-view="now" data-i18n="tabNow"></button>
+      <button class="tab" data-view="spotify">Spotify</button>
+      <button class="tab" data-view="apple">Apple Music</button>
+    </nav>
     <div class="window-buttons">
       <button class="icon-button" id="btn-menu" popovertarget="menu" data-i18n-label="menu">
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15.5" cy="10" r="1.4"/></svg>
@@ -56,6 +57,10 @@
       <div class="meta">
         <h1 class="title" id="title"></h1>
         <p class="artist" id="artist"></p>
+        <p class="source" id="source">
+          <img class="source-icon" id="source-icon" alt="">
+          <span class="source-name" id="source-name"></span>
+        </p>
       </div>
 
       <canvas class="spectrum" id="spectrum" aria-hidden="true"></canvas>

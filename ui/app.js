@@ -10,13 +10,14 @@ const demo = params.get('demo') || (host ? null : '1');
 
 const STRINGS = {
   pt: {
+    tabNow: 'Tocando',
     idleTitle: 'Nada tocando',
     idleText: 'Toque algo em qualquer app e aparece aqui.',
     appText: 'Tocando agora, sem informações da faixa',
     unknownTitle: 'Sem título',
     menu: 'Menu', minimize: 'Minimizar', close: 'Fechar', position: 'Posição na faixa',
     previous: 'Anterior', next: 'Próxima', play: 'Tocar ou pausar',
-    hint: 'Mostra o que qualquer app está tocando no PC. Espaço pausa, Ctrl + setas troca de faixa.',
+    hint: 'Mostra o que qualquer app está tocando no PC. As abas Spotify e Apple Music abrem os players oficiais com o teu login. Espaço pausa, Ctrl + setas troca de faixa.',
     checkUpdate: 'Procurar atualização',
     checking: 'Procurando...',
     upToDate: 'Você já está na versão mais nova.',
@@ -39,13 +40,14 @@ const STRINGS = {
     },
   },
   en: {
+    tabNow: 'Now playing',
     idleTitle: 'Nothing playing',
     idleText: 'Play something in any app and it shows up here.',
     appText: 'Playing now, no track details',
     unknownTitle: 'Untitled',
     menu: 'Menu', minimize: 'Minimize', close: 'Close', position: 'Track position',
     previous: 'Previous', next: 'Next', play: 'Play or pause',
-    hint: 'Shows what any app is playing on this PC. Space pauses, Ctrl + arrows skip tracks.',
+    hint: 'Shows what any app is playing on this PC. The Spotify and Apple Music tabs open the official players with your login. Space pauses, Ctrl + arrows skip tracks.',
     checkUpdate: 'Check for updates',
     checking: 'Checking...',
     upToDate: 'You are on the latest version.',
@@ -524,7 +526,7 @@ function frame(now) {
 
   if (demo) stepDemo(now);
   const norm = stepAudio(dt);
-  drawSpectrum(norm);
+  if (view === 'now') drawSpectrum(norm);
 
   // The light breathes with the bass and grows with the overall energy.
   const playing = media.kind !== 'idle' && media.playing;
@@ -625,6 +627,25 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key === 'ArrowLeft' && !el.prev.disabled) { e.preventDefault(); command('prev'); }
 });
 
+// ---------------------------------------------------------------- views (now playing and the library tabs)
+
+let view = 'now';
+
+function setView(name, tell = true) {
+  view = name;
+  body.classList.toggle('is-library', name !== 'now');
+  for (const tab of document.querySelectorAll('.tab')) tab.classList.toggle('is-active', tab.dataset.view === name);
+  if (tell) post({ type: 'view', name });
+  if (name === 'now') layout();
+}
+
+// The library tabs are native windows over the page: while the menu is open they step aside, or it would hide behind.
+el.menu.addEventListener('toggle', (e) => post({ type: 'overlay', open: e.newState === 'open' }));
+
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.addEventListener('click', () => { if (tab.dataset.view !== view) setView(tab.dataset.view); });
+}
+
 // ---------------------------------------------------------------- menu and updates
 
 let pendingVersion = null;
@@ -681,6 +702,7 @@ function onMessage(m) {
     case 'update': onUpdate(m); break;
     case 'update-status': onUpdateStatus(m); break;
     case 'about': onAbout(m); break;
+    case 'view': setView(m.name, false); break;
   }
 }
 

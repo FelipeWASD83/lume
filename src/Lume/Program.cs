@@ -25,7 +25,11 @@ public static class Program
                 int.Parse(size[1], CultureInfo.InvariantCulture),
                 Has("--demo") ? (Arg("--demo") is { } v && !v.StartsWith("--") ? v : "1") : null,
                 double.Parse(Arg("--wait") ?? "5", CultureInfo.InvariantCulture),
-                Path.GetFullPath(Arg("--report") ?? Path.ChangeExtension(png, ".json")));
+                Path.GetFullPath(Arg("--report") ?? Path.ChangeExtension(png, ".json")),
+                Arg("--library"),
+                Arg("--library-url"),
+                Arg("--fake-library") is { } fake ? Path.GetFullPath(fake) : null,
+                Arg("--act"));
         }
 
         // One Lume at a time: a second launch brings the open window forward instead.

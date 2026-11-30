@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (30/11/2026)
+
+### Novo
+
+- Abas Spotify e Apple Music na barra de cima: abrem os players oficiais dos dois dentro do Lume, com o teu login,
+  para navegar na biblioteca e tocar qualquer música ou playlist. Funciona com o Spotify grátis.
+- O que toca nessas abas aparece na tela Tocando com capa, tempo, espectro e luz, e os botões do Lume (tocar,
+  pausar, anterior, próxima e pular na barra) comandam a aba.
+- Telas de login que os sites abrem (Apple ID e afins) abrem numa janelinha própria.
+
+### Mudou
+
+- O nome do app que está tocando saiu da barra de cima e foi para baixo do artista.
+
 ## 1.0.0 (30/11/2026)
 
 ### Novo

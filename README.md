@@ -14,6 +14,10 @@ Abrir pelo atalho **Lume** no Menu Iniciar. Não precisa configurar nada: toque 
 - **Teclado**: espaço pausa, Ctrl + seta troca de faixa, e com a barra de tempo selecionada as setas andam 5 s.
 - **Janela**: arrasta pela faixa de cima, redimensiona pelas bordas, duplo clique na faixa de cima maximiza. Larga
   e baixa, a capa vai para a esquerda; maximizado numa tela bem larga, fica tudo grande junto.
+- **Abas Spotify e Apple Music**: abrem os players oficiais dos dois dentro do Lume. Na primeira vez você entra
+  com a tua conta (o login fica guardado no Lume); depois é navegar na biblioteca e tocar. O que tocar ali aparece
+  na aba **Tocando**, com a luz, e os botões do Lume comandam o player da aba. O Spotify funciona na conta grátis
+  (com os anúncios do próprio Spotify); o Apple Music precisa de assinatura, como no site.
 - **Menu (os três pontos)**: versão e o botão de procurar atualização, que baixa a versão nova das releases do
   GitHub, confere o SHA-256 e reinicia; se a nova não abrir, volta sozinho para a anterior.
 

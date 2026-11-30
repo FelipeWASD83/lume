@@ -20,6 +20,17 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
 - Janela sem moldura com `WindowChrome`; a borda de 5 px em volta do WebView2 é da janela, para redimensionar
   (o WebView2 é um HWND filho e engoliria o hit-test). Arrastar pela faixa de cima é `app-region: drag` com
   `IsNonClientRegionSupportEnabled`.
+- **Abas de biblioteca** (`LibraryViews.cs`, 1.1.0): Spotify e Apple Music são os players web oficiais
+  (open.spotify.com e music.apple.com), cada um num WebView2 próprio por cima da página, abaixo da barra de 44 px
+  (a página desenha a barra e as abas). Login e cookies ficam no perfil do WebView2 do Lume. Popups de login
+  abrem numa janela WPF com WebView2 do mesmo ambiente. O DRM funciona: o WebView2 daqui tem Widevine e PlayReady.
+- **Ponte** (`ui/player-bridge.js`, injetado só nas abas): guarda os handlers que o site registra na Media Session
+  API, lê metadados e posição e manda `{type:"player"}` ao C#, que só aceita de páginas https dos hosts do
+  serviço. Os botões do Lume chamam os mesmos handlers (`window.__lumeBridge.act`). Nada do site é alterado nem
+  depende de detalhe interno dele. O `MediaWatcher` prefere a aba que toca; pausada, ela fica na tela se tocou
+  depois da última sessão do Windows. O som das abas sai por processos do WebView2 do próprio Lume, que o modo
+  "app sem informações" ignora (`ProcessTree`, pai do processo). O WebView2 não se registra nos controles de mídia
+  do Windows (conferido), então não aparece duplicado.
 - Se o processo do navegador do WebView2 morrer, a janela troca o WebView2 por um novo (até 5 vezes); morte do
   renderer só recarrega a página.
 
@@ -30,8 +41,11 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
 - `tools\capture.ps1 [-Only <nome>]`: compila em Debug e tira prints da janela real fora da tela (sem foco), com
   o fps medido pela página, em `.test\` (fora do git). Estados: `demo-portrait`, `demo-wide-video` (tela bem
   larga), `demo-tall` (tela em pé), `demo-landscape`, `demo-app`, `demo-idle` e `live` (o que está tocando de
-  verdade; o relatório lista as sessões que o Windows vê).
-- `Lume.exe --capture <png> --size LxA [--demo [1|wide|app|idle]] [--wait s]`: o modo que o script usa.
+  verdade; o relatório lista as sessões que o Windows vê) e `bridge` (um player de mentira, `tests/fake-player`,
+  servido como open.spotify.com só nesse modo, e o botão "próxima" do Lume; tem que terminar na segunda faixa).
+- `Lume.exe --capture <png> --size LxA [--demo [1|wide|app|idle]] [--wait s]`: o modo que o script usa. Para as
+  abas: `--library spotify|apple [--library-url URL] [--fake-library pasta] [--act toggle|next|prev|seek:s]`; a aba
+  sai em `<png>.library.png` e as abas ficam mudas nesse modo.
   `LUME_HOME` muda as pastas de dados (o script aponta para `.test\home`). **O `LUME_HOME` não pode ficar dentro
   do AppData quando quem roda é o shell do Claude**: o WebView2 cai com 0x800700AA por causa da virtualização.
 - Prévia no navegador: entrada `lume` do `launch.json` (porta 4364), roda em modo demonstração. As transições
@@ -44,6 +58,10 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
   saem dela). Escuro aqui não é reflexo: a luz ambiente só existe sobre fundo escuro. Fonte Figtree (variável,
   embutida em `ui/fonts`), sem serifa. Referência: a página do MacBook Pro da Apple (objeto aceso no escuro,
   controles numa cápsula só).
+- Biblioteca (30/11/2026, pesquisa em `docs/pesquisa-biblioteca-spotify-e-apple-music.md`): a API do Spotify
+  exige Premium do dono do app desde fev/2026 e o Lume tem que funcionar na conta grátis, então ficou de fora; o app Apple Music do Windows abre links
+  `music://` mas **não toca** (testado); o arquivo local da biblioteca dá para ler, mas não serve para tocar.
+  Por isso as abas são os players oficiais embutidos: robusto e funciona no Spotify grátis.
 - Controles de mídia sem sessão são limite do Windows, não do app: jogo e chamada aparecem só com nome, ícone e
   espectro.
 - Ficou de fora de propósito (entra só se for pedido): sempre no topo, mini player, letra, volume, bandeja e
