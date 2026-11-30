@@ -1,0 +1,25 @@
+# .NET build output
+bin/
+obj/
+*.user
+
+# secrets, never
+.env
+.env.*
+*.pem
+*.key
+
+# packages are made by tools\publish-release.ps1, never versioned
+*.zip
+*.rar
+*.7z
+
+# test screenshots and the test WebView2 profile (tools\capture.ps1)
+.test/
+
+# system and editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/

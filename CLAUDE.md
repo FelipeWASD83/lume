@@ -1,0 +1,55 @@
+# CLAUDE.md: lume
+
+"Lume": player de música de janela que mostra o que qualquer app toca no PC (capa, título, artista, minutagem,
+espectro, controles) com luz ambiente no estilo da do YouTube. Criado em 30/11/2026; o foco é ser bonito e clean.
+Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, caminhos de usuário, outros projetos).
+
+## Como é feito
+
+- **.NET 10 + WPF + WebView2**, no molde do `matiz`: o C# faz o trabalho de sistema e uma página em `ui/` desenha
+  tudo. Um processo só, sem porta (host virtual `lume.local`).
+- `MediaWatcher.cs`: controles de mídia do Windows (`GlobalSystemMediaTransportControlsSessionManager`, projeção
+  WinRT do TFM `net10.0-windows10.0.19041.0`). Escolhe a sessão: a que está na tela enquanto toca, senão a atual
+  tocando, senão qualquer uma tocando, senão a última pausada. Sondagem de 250 ms além dos eventos (vários apps não
+  disparam evento). Título com caractere invisível (filler Hangul, Braille vazio, zero-width) vira "sem título".
+- `AudioEngine.cs`: WASAPI loopback na saída padrão (código vindo do `AudioSpectrum.cs` do `fundo-vivo`), FFT de
+  2048, 64 bandas log de 32 Hz a 16 kHz, ~60 por segundo. Na mesma thread lê os medidores por app
+  (`IAudioSessionManager2`) para o modo "app sem informações".
+- Mensagens para a página: `media`, `art` (capa em data URL, mandada só quando muda, por SHA-1), `audio`, `about`,
+  `update`, `update-status`. Da página: `ready`, `cmd`, `window`, `update-check`, `update-install`.
+- Janela sem moldura com `WindowChrome`; a borda de 5 px em volta do WebView2 é da janela, para redimensionar
+  (o WebView2 é um HWND filho e engoliria o hit-test). Arrastar pela faixa de cima é `app-region: drag` com
+  `IsNonClientRegionSupportEnabled`.
+- Se o processo do navegador do WebView2 morrer, a janela troca o WebView2 por um novo (até 5 vezes); morte do
+  renderer só recarrega a página.
+
+## Rodar, testar, instalar
+
+- `tools\install.ps1` instala em `%LOCALAPPDATA%\Programs\Lume` com atalho no Menu Iniciar. **Rodar num terminal
+  normal do Windows** (`run_in_terminal`): o shell do app do Claude enxerga um AppData virtual e a instalação some.
+- `tools\capture.ps1 [-Only <nome>]`: compila em Debug e tira prints da janela real fora da tela (sem foco), com
+  o fps medido pela página, em `.test\` (fora do git). Estados: `demo-portrait`, `demo-wide-video` (tela bem
+  larga), `demo-tall` (tela em pé), `demo-landscape`, `demo-app`, `demo-idle` e `live` (o que está tocando de
+  verdade; o relatório lista as sessões que o Windows vê).
+- `Lume.exe --capture <png> --size LxA [--demo [1|wide|app|idle]] [--wait s]`: o modo que o script usa.
+  `LUME_HOME` muda as pastas de dados (o script aponta para `.test\home`). **O `LUME_HOME` não pode ficar dentro
+  do AppData quando quem roda é o shell do Claude**: o WebView2 cai com 0x800700AA por causa da virtualização.
+- Prévia no navegador: entrada `lume` do `launch.json` (porta 4364), roda em modo demonstração. As transições
+  ficam travadas no painel do navegador quando ele está escondido; para conferir visual, usar o `capture.ps1`.
+- fps medido em 30/11/2026: mediana igual à taxa do monitor de teste em todos os estados, inclusive na tela larga.
+
+## Decisões
+
+- Direção visual "sala escura": fundo #0b0b0d, a capa é a única fonte de cor (a luz, o espectro e a cor da barra
+  saem dela). Escuro aqui não é reflexo: a luz ambiente só existe sobre fundo escuro. Fonte Figtree (variável,
+  embutida em `ui/fonts`), sem serifa. Referência: a página do MacBook Pro da Apple (objeto aceso no escuro,
+  controles numa cápsula só).
+- Controles de mídia sem sessão são limite do Windows, não do app: jogo e chamada aparecem só com nome, ícone e
+  espectro.
+- Ficou de fora de propósito (entra só se for pedido): sempre no topo, mini player, letra, volume, bandeja e
+  abrir com o Windows.
+
+## Versão
+
+`version.json`, `<Version>` do `Lume.csproj` e o topo do `CHANGELOG.md` andam juntos. Publicar release é feito
+à mão (`tools\publish-release.ps1`).
