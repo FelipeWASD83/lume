@@ -31,6 +31,11 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
   depois da última sessão do Windows. O som das abas sai por processos do WebView2 do próprio Lume, que o modo
   "app sem informações" ignora (`ProcessTree`, pai do processo). O WebView2 não se registra nos controles de mídia
   do Windows (conferido), então não aparece duplicado.
+- **Ordem das janelas** (1.1.1): a página e cada aba são janelas nativas separadas, e o WPF deixa a ordem de
+  empilhamento pela ordem de criação, então a página ficava por cima e a aba aparecia vazia.
+  `LibraryViews.BringToFront` sobe a aba visível (SetWindowPos HWND_TOP) toda vez que ela aparece e quando o menu
+  fecha. O teste `library-order` do `capture.ps1` confere a ordem real (`WindowProbe`) e salva a janela composta
+  em `.test\library-order.window.png`; foto de um WebView2 sozinho não pega esse tipo de erro.
 - Se o processo do navegador do WebView2 morrer, a janela troca o WebView2 por um novo (até 5 vezes); morte do
   renderer só recarrega a página.
 
@@ -50,6 +55,11 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
   do AppData quando quem roda é o shell do Claude**: o WebView2 cai com 0x800700AA por causa da virtualização.
 - Prévia no navegador: entrada `lume` do `launch.json` (porta 4364), roda em modo demonstração. As transições
   ficam travadas no painel do navegador quando ele está escondido; para conferir visual, usar o `capture.ps1`.
+- **Quedas do motor do WebView2 nos testes:** os dumps do Crashpad (`.test\home\local\webview\EBWebView\Crashpad\reports`)
+  dizem qual módulo quebrou. Overlay de fps que se injeta em todo processo (o RivaTuner, por exemplo) pode derrubar
+  o `msedgewebview2.exe`; nos testes isso aparece às vezes com a janela fora da tela, e o teste que cair por isso é
+  só rodar de novo.
+  No uso normal a janela troca o motor morto por um novo e reabre a aba.
 - fps medido em 30/11/2026: mediana igual à taxa do monitor de teste em todos os estados, inclusive na tela larga.
 
 ## Decisões

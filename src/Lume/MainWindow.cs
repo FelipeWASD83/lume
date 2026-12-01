@@ -309,6 +309,7 @@ internal sealed class MainWindow : Window
                 break;
             case "overlay":
                 _library?.SetCovered(m?["open"]?.GetValue<bool>() == true);
+                _library?.BringToFront();
                 break;
             case "view":
                 if (_library != null) await _library.Show(m?["name"]?.GetValue<string>() ?? "now");
@@ -382,6 +383,12 @@ internal sealed class MainWindow : Window
         }
         try
         {
+            if (shot != null)
+            {
+                var top = new WindowInteropHelper(this).Handle;
+                report["children"] = WindowProbe.Children(top);
+                WindowProbe.Save(top, Path.ChangeExtension(c.Png, ".window.png"));
+            }
             if (shot?.CoreWebView2 != null)
             {
                 report["libraryUrl"] = shot.CoreWebView2.Source;
@@ -392,6 +399,7 @@ internal sealed class MainWindow : Window
             string fps = await _web.CoreWebView2!.ExecuteScriptAsync("JSON.stringify(window.lumeStats ? window.lumeStats() : null)");
             report["stats"] = JsonNode.Parse(JsonNode.Parse(fps)?.GetValue<string>() ?? "null");
             if (_media != null) report["sessions"] = await _media.DescribeAll();
+            if (_media != null) report["embedded"] = _media.DescribeEmbeddedStates();
             if (_media != null) report["state"] = JsonNode.Parse(_media.LastState == "" ? "null" : _media.LastState);
             await using (var file = File.Create(c.Png))
                 await _web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);

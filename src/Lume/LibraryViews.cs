@@ -54,6 +54,27 @@ internal sealed class LibraryViews
         foreach (var (key, view) in _views) view.Visibility = key == _current ? Visibility.Visible : Visibility.Collapsed;
         _host.Visibility = _current == "now" ? Visibility.Collapsed : Visibility.Visible;
         if (_current != "now" && !_views.ContainsKey(_current)) await Open(Services.First(s => s.Id == _current));
+        BringToFront();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>
+    /// The page and each tab are separate native windows, and WPF leaves their stacking to creation order: the page
+    /// would sit on top and hide the tab. The visible tab is raised over the page every time it is shown.
+    /// </summary>
+    public void BringToFront()
+    {
+        if (_current == "now" || !_views.TryGetValue(_current, out var view)) return;
+        void Raise()
+        {
+            if (view.Handle != IntPtr.Zero)
+                SetWindowPos(view.Handle, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE NOMOVE NOACTIVATE */);
+        }
+        Raise();
+        // A freshly added tab gets its window a moment later, once WPF lays it out.
+        view.Dispatcher.BeginInvoke(Raise, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>Hides the open tab while something of the page (the menu) has to show where the tab sits.</summary>

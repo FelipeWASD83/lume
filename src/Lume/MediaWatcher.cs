@@ -525,4 +525,13 @@ internal sealed class MediaWatcher
     }
 
     public string LastState => _lastState;
+
+    /// <summary>For the self-test: what each library tab last reported, whatever is on screen.</summary>
+    public JsonObject DescribeEmbeddedStates()
+    {
+        var o = new JsonObject();
+        foreach (var (service, e) in _embedded)
+            o[service] = new JsonObject { ["title"] = e.Title, ["playing"] = e.Playing, ["position"] = e.Position };
+        return o;
+    }
 }

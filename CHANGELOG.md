@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 (01/12/2026)
+
+### Corrigido
+
+- As abas Spotify e Apple Music abriam vazias: o site carregava, mas ficava escondido atrás da tela do Lume.
+
 ## 1.1.0 (30/11/2026)
 
 ### Novo

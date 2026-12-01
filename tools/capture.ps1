@@ -34,7 +34,11 @@ $shots = @(
     # Lume's play/pause on the same stand-in, which also runs a muted loop: it must end paused.
     @{ name = 'bridge-pause'; size = '460x760'; demo = $null; expectPaused = $true;
        extra = @('--library', 'spotify', '--library-url', 'https://open.spotify.com/index.html',
-                 '--fake-library', (Join-Path $root 'tests\fake-player'), '--act', 'toggle') }
+                 '--fake-library', (Join-Path $root 'tests\fake-player'), '--act', 'toggle') },
+    # A library tab must sit over the page in the real window (they are separate native windows); the composed
+    # window goes to .test\library-order.window.png.
+    @{ name = 'library-order'; size = '460x760'; demo = $null; expectTabOnTop = $true;
+       extra = @('--library', 'apple') }
 )
 $failed = 0
 foreach ($s in $shots) {
@@ -51,12 +55,19 @@ foreach ($s in $shots) {
     if ($p.ExitCode -ne 0) { $failed++ }
     $check = ''
     if ($s.expect) {
-        $title = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).state.title } else { $null }
+        # what the tab itself reports: something else playing on the PC may own the screen meanwhile
+        $title = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).embedded.spotify.title } else { $null }
         if ($title -eq $s.expect) { $check = '  bridge ok' } else { $check = "  BRIDGE FAILED (title: $title)"; $failed++ }
     }
+    if ($s.expectTabOnTop) {
+        $kids = if (Test-Path $report) { @((Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).children) } else { @() }
+        # the tab is the shorter window (it starts below the 44 px bar); it has to come first, which is the top
+        $h = $kids | ForEach-Object { [int](($_.rect -split 'x')[-1]) }
+        if ($kids.Count -ge 2 -and $h[0] -lt $h[1]) { $check = '  tab on top' } else { $check = '  TAB HIDDEN BEHIND THE PAGE'; $failed++ }
+    }
     if ($s.expectPaused) {
-        $st = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).state } else { $null }
-        if ($st -and $st.embedded -eq 'spotify' -and $st.playing -eq $false) { $check = '  pause ok' } else { $check = "  PAUSE FAILED (playing: $($st.playing))"; $failed++ }
+        $st = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).embedded.spotify } else { $null }
+        if ($st -and $st.playing -eq $false) { $check = '  pause ok' } else { $check = "  PAUSE FAILED (playing: $($st.playing))"; $failed++ }
     }
     '{0,-18} exit {1}  median fps {2}{3}' -f $s.name, $p.ExitCode, $(if ($fps) { [math]::Round($fps) } else { '?' }), $check
 }
