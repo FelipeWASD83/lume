@@ -5,7 +5,7 @@ using System.Text;
 namespace Lume;
 
 /// <summary>A friendly name and a small icon for the app behind a media session or an audio session.</summary>
-internal sealed record AppLabel(string Name, string? Icon, string Key);
+internal sealed record AppLabel(string Name, string? Icon, string Key, string Process);
 
 internal static class AppIdentity
 {
@@ -57,7 +57,7 @@ internal static class AppIdentity
             process.Dispose();
         }
         if (string.IsNullOrWhiteSpace(name)) name = Prettify(processName);
-        var label = new AppLabel(name!, icon, Normalize(processName));
+        var label = new AppLabel(name!, icon, Normalize(processName), processName);
         Cache["m:" + aumid] = label;
         return label;
     }
@@ -79,7 +79,7 @@ internal static class AppIdentity
         }
         catch { }
         if (string.IsNullOrWhiteSpace(name)) name = Prettify(processName);
-        var label = new AppLabel(name!.Trim(), icon, Normalize(processName));
+        var label = new AppLabel(name!.Trim(), icon, Normalize(processName), processName);
         Cache["p:" + processName] = label;
         return label;
     }

@@ -81,6 +81,9 @@ internal sealed class Config
     public double Height { get; set; } = 720;
     public bool Maximized { get; set; }
 
+    /// <summary>The settings the page edits (language, light, spectrum...); stored as the page sends them.</summary>
+    public JsonObject? Settings { get; set; }
+
     static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,

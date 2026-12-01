@@ -36,6 +36,24 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
   `LibraryViews.BringToFront` sobe a aba visível (SetWindowPos HWND_TOP) toda vez que ela aparece e quando o menu
   fecha. O teste `library-order` do `capture.ps1` confere a ordem real (`WindowProbe`) e salva a janela composta
   em `.test\library-order.window.png`; foto de um WebView2 sozinho não pega esse tipo de erro.
+- **Interface em módulos** (1.2.0, `ui/js/`, ES modules sem build): `main.js` (estado, capa, controles,
+  mensagens), `light.js` (luz), `spectrum.js`, `panels.js` (gaveta de configurações, histórico e fila),
+  `i18n.js` (pt/en; "auto" segue o Windows), `color.js`, `demo.js`. As configurações moram no `config.json`
+  (`Settings`, como a página manda); o C# só usa `alwaysOnTop`, `history`, `serviceSkin` e `ignored`.
+- **Luz** (`light.js`): dois canvases pequenos esticados pelo navegador, redesenhados a cada quadro: o de fundo
+  (capa fraca + manchas de cor que andam ou orbitam a capa) e o brilho atrás da capa. Troca de faixa = giro das
+  cores novas em volta da capa (`burst`). 250 fps medidos com tudo ligado.
+- **Histórico** (`HistoryStore.cs`): `%APPDATA%\Lume\history.json`, 400 entradas, capa em JPEG de 96 px feita pela
+  página. **Fila**: só onde o player informa (o MusicKit do Apple Music); o Spotify não expõe a fila.
+- **Apple Music pelo MusicKit:** a ponte lê a instância documentada do MusicKit (`currentPlaybackTime` é relativo à
+  faixa atual). O site toca as faixas num elemento de áudio só, cujo relógio continua entre faixas: era isso que
+  fazia a minutagem "continuar" na troca. Teste `bridge-musickit` com `tests/fake-musickit`.
+- **Apps ignorados e WebView2:** apps feitos com WebView2 aparecem nos controles do Windows como
+  `msedgewebview2.exe`. O `MediaWatcher` acha os donos (primeiro processo-pai que não é WebView2) e usa os
+  medidores de áudio para saber qual está com som; sem som de app não ignorado, uma sessão WebView2 é do app
+  ignorado que estiver rodando (o Fundo Vivo).
+- **Visual das abas** (`ui/skins/*.css`): só cores de fundo, fonte (Figtree embutida em data URL) e barras de
+  rolagem; nada escondido. Se um site mudar, o pior caso é voltar ao visual dele.
 - Se o processo do navegador do WebView2 morrer, a janela troca o WebView2 por um novo (até 5 vezes); morte do
   renderer só recarrega a página.
 
@@ -47,7 +65,10 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
   o fps medido pela página, em `.test\` (fora do git). Estados: `demo-portrait`, `demo-wide-video` (tela bem
   larga), `demo-tall` (tela em pé), `demo-landscape`, `demo-app`, `demo-idle` e `live` (o que está tocando de
   verdade; o relatório lista as sessões que o Windows vê) e `bridge` (um player de mentira, `tests/fake-player`,
-  servido como open.spotify.com só nesse modo, e o botão "próxima" do Lume; tem que terminar na segunda faixa).
+  servido como open.spotify.com só nesse modo, e o botão "próxima" do Lume; tem que terminar na segunda faixa),
+  `bridge-pause`, `bridge-musickit`, `library-order` e os painéis (`demo-settings`, `demo-history`, `demo-queue`,
+  `demo-change` no meio da troca de faixa). O modo de captura lê as configurações do perfil de teste
+  (`LUME_HOME\roaming\config.json`), então dá para testar idioma e estilos gravando lá.
 - `Lume.exe --capture <png> --size LxA [--demo [1|wide|app|idle]] [--wait s]`: o modo que o script usa. Para as
   abas: `--library spotify|apple [--library-url URL] [--fake-library pasta] [--act toggle|next|prev|seek:s]`; a aba
   sai em `<png>.library.png` e as abas ficam mudas nesse modo.
@@ -74,8 +95,10 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
   Por isso as abas são os players oficiais embutidos: robusto e funciona no Spotify grátis.
 - Controles de mídia sem sessão são limite do Windows, não do app: jogo e chamada aparecem só com nome, ícone e
   espectro.
-- Ficou de fora de propósito (entra só se for pedido): sempre no topo, mini player, letra, volume, bandeja e
-  abrir com o Windows.
+- Ficou de fora de propósito (entra só se for pedido): mini player, letra, volume, bandeja e abrir com o Windows.
+- **Reescrever em Rust não compensou** (medido em 01/12/2026): o Lume.exe ocupa ~130 MB e o WebView2 de 270 a
+  770 MB (com uma aba aberta). Rust só tiraria parte dos ~130 MB; o WebView2 continua, porque o Spotify e o Apple
+  Music só existem como site.
 
 ## Versão
 

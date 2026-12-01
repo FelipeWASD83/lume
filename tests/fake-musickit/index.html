@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- A stand-in for music.apple.com, served by tools\capture.ps1 under that host name: it exposes a MusicKit
+     instance (the documented API the bridge reads) and plays every track through ONE media element whose clock
+     keeps running across tracks, like Apple's gapless player. The bridge must report the position within the
+     current track, not the element's clock. -->
+<html>
+<head><meta charset="utf-8"><title>Fake MusicKit</title></head>
+<body style="background:#111;color:#eee;font:16px sans-serif">
+<p id="state">loading</p>
+<script>
+  function tone(seconds) {
+    const rate = 8000, n = rate * seconds, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 220) * 3000, true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  const element = new Audio(tone(120));
+  const items = [
+    { title: 'Primeira', artistName: 'Lume', albumName: 'Teste', artwork: { url: 'https://music.apple.com/{w}x{h}.jpg' } },
+    { title: 'Segunda', artistName: 'Lume', albumName: 'Teste', artwork: { url: 'https://music.apple.com/{w}x{h}.jpg' } },
+    { title: 'Terceira', artistName: 'Lume', albumName: 'Teste', artwork: { url: 'https://music.apple.com/{w}x{h}.jpg' } },
+  ];
+  let index = 0;
+  let trackStart = 0; // the element time at which the current track began
+  const instance = {
+    get nowPlayingItem() { return items[index]; },
+    get nowPlayingItemIndex() { return index; },
+    queue: { get items() { return items; }, get position() { return index; } },
+    get isPlaying() { return !element.paused; },
+    get currentPlaybackTime() { return element.currentTime - trackStart; },
+    get currentPlaybackDuration() { return 40; },
+    playbackRate: 1,
+    play() { return element.play(); },
+    pause() { element.pause(); },
+    skipToNextItem() { index = Math.min(items.length - 1, index + 1); trackStart = element.currentTime; show(); },
+    skipToPreviousItem() { index = Math.max(0, index - 1); trackStart = element.currentTime; show(); },
+    seekToTime(t) { element.currentTime = trackStart + t; },
+    changeToMediaAtIndex(i) { index = i; trackStart = element.currentTime; show(); },
+  };
+  window.MusicKit = { getInstance: () => instance };
+  // also feed the Media Session like the real site, with the element's (cumulative) clock left untouched
+  function show() {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: items[index].title, artist: 'Lume', album: 'Teste' });
+    document.getElementById('state').textContent = items[index].title;
+  }
+  show();
+  element.currentTime = 12; // pretend some earlier tracks already played through this element
+  trackStart = 10;
+  element.play().catch((e) => { document.getElementById('state').textContent = 'play blocked: ' + e.name; });
+</script>
+</body>
+</html>

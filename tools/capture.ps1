@@ -25,6 +25,10 @@ $shots = @(
     @{ name = 'demo-landscape'; size = '980x560'; demo = '1' },
     @{ name = 'demo-app'; size = '460x760'; demo = 'app' },
     @{ name = 'demo-idle'; size = '460x760'; demo = 'idle' },
+    @{ name = 'demo-change'; size = '460x760'; demo = 'change'; wait = '2.3' },
+    @{ name = 'demo-settings'; size = '460x900'; demo = 'panel-settings' },
+    @{ name = 'demo-history'; size = '460x760'; demo = 'panel-history' },
+    @{ name = 'demo-queue'; size = '1280x760'; demo = 'panel-queue' },
     @{ name = 'live'; size = '460x760'; demo = $null },
     # The library bridge: a stand-in player served as open.spotify.com (tests\fake-player), then Lume's "next"
     # button; it must end on the stand-in's second track.
@@ -35,6 +39,11 @@ $shots = @(
     @{ name = 'bridge-pause'; size = '460x760'; demo = $null; expectPaused = $true;
        extra = @('--library', 'spotify', '--library-url', 'https://open.spotify.com/index.html',
                  '--fake-library', (Join-Path $root 'tests\fake-player'), '--act', 'toggle') },
+    # Apple's player keeps one clock across tracks: after "next" the stand-in MusicKit (tests\fake-musickit) must
+    # report the second track with a position near zero, not the element's running clock.
+    @{ name = 'bridge-musickit'; size = '460x760'; demo = $null; expectApple = 'Segunda';
+       extra = @('--library', 'apple', '--library-url', 'https://music.apple.com/index.html',
+                 '--fake-library', (Join-Path $root 'tests\fake-musickit'), '--act', 'next') },
     # A library tab must sit over the page in the real window (they are separate native windows); the composed
     # window goes to .test\library-order.window.png.
     @{ name = 'library-order'; size = '460x760'; demo = $null; expectTabOnTop = $true;
@@ -44,7 +53,7 @@ $failed = 0
 foreach ($s in $shots) {
     if ($Only -and $s.name -ne $Only) { continue }
     $png = Join-Path $out "$($s.name).png"
-    $argList = @('--capture', $png, '--size', $s.size, '--wait', '5')
+    $argList = @('--capture', $png, '--size', $s.size, '--wait', $(if ($s.wait) { $s.wait } else { '5' }))
     if ($s.demo) { $argList += @('--demo', $s.demo) }
     if ($s.extra) { $argList += $s.extra }
     # Windows PowerShell joins the list without quotes, and this folder has a space in its path.
@@ -64,6 +73,11 @@ foreach ($s in $shots) {
         # the tab is the shorter window (it starts below the 44 px bar); it has to come first, which is the top
         $h = $kids | ForEach-Object { [int](($_.rect -split 'x')[-1]) }
         if ($kids.Count -ge 2 -and $h[0] -lt $h[1]) { $check = '  tab on top' } else { $check = '  TAB HIDDEN BEHIND THE PAGE'; $failed++ }
+    }
+    if ($s.expectApple) {
+        $st = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).embedded.apple } else { $null }
+        if ($st -and $st.title -eq $s.expectApple -and $st.position -lt 4) { $check = "  musickit ok (pos $([math]::Round($st.position, 1)))" }
+        else { $check = "  MUSICKIT FAILED (title: $($st.title), pos: $($st.position))"; $failed++ }
     }
     if ($s.expectPaused) {
         $st = if (Test-Path $report) { (Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json).embedded.spotify } else { $null }

@@ -16,7 +16,7 @@ namespace Lume;
 
 /// <summary>Options for the automated screenshot mode (Lume.exe --capture out.png ...).</summary>
 internal sealed record CaptureOptions(string Png, int Width, int Height, string? Demo, double WaitSeconds, string Report,
-    string? Library = null, string? LibraryUrl = null, string? FakeLibrary = null, string? Act = null);
+    string? Library = null, string? LibraryUrl = null, string? FakeLibrary = null, string? Act = null, string? LibraryEval = null);
 
 /// <summary>
 /// The player window: a frameless WPF window (Windows 11 rounds the corners and draws the shadow) holding a WebView2
@@ -36,6 +36,8 @@ internal sealed class MainWindow : Window
     readonly Grid _libraryHost = new() { Margin = new Thickness(0, 44, 0, 0), Visibility = Visibility.Collapsed };
     CoreWebView2Environment? _env;
     LibraryViews? _library;
+    readonly HistoryStore _history = new();
+    bool _historyOn = true;
     readonly Config _config;
     readonly CaptureOptions? _capture;
     readonly string? _postUpdateMarker;
@@ -52,7 +54,7 @@ internal sealed class MainWindow : Window
         _capture = capture;
         _postUpdateMarker = postUpdateMarker;
         _updateFailed = updateFailed;
-        _config = capture != null ? new Config() : Config.Load();
+        _config = Config.Load(); // in capture mode LUME_HOME points it at the test profile
 
         Title = "Lume";
         WindowStyle = WindowStyle.None;
@@ -173,6 +175,7 @@ internal sealed class MainWindow : Window
         _media = new MediaWatcher(Dispatcher, Send);
         _media.IsOwnProcess = pid => LibraryViews.IsOwnProcess(pid, BrowserPid());
         _library = new LibraryViews(_libraryHost, () => _env, _media, muted: _capture != null) { TestFolder = _capture?.FakeLibrary };
+        ApplySettings();
         _audio = new AudioEngine(OnBands, apps => _media.SetAudibleApps(apps));
         _audio.Start();
         await _media.StartAsync();
@@ -244,6 +247,23 @@ internal sealed class MainWindow : Window
         return true;
     }
 
+    /// <summary>What of the settings Lume.exe itself acts on: always on top, ignored apps, history on or off.</summary>
+    void ApplySettings()
+    {
+        var s = _config.Settings;
+        bool Flag(string k, bool fallback) => s?[k] is JsonValue v && v.TryGetValue(out bool b) ? b : fallback;
+        if (_capture == null) Topmost = Flag("alwaysOnTop", false);
+        _historyOn = Flag("history", true);
+        if (_library != null) _library.Skin = Flag("serviceSkin", true);
+        if (_media != null)
+        {
+            var ignored = s?["ignored"] is JsonArray list
+                ? list.Select(n => n is JsonValue v && v.TryGetValue(out string? t) ? AppIdentity.Normalize(t ?? "") : "").Where(t => t.Length >= 3).ToList()
+                : new List<string> { "fundovivo", "wallpaper32", "wallpaper64", "lively" };
+            _media.Ignored = ignored;
+        }
+    }
+
     int BrowserPid()
     {
         try { return (int)(_web.CoreWebView2?.BrowserProcessId ?? 0); }
@@ -293,6 +313,7 @@ internal sealed class MainWindow : Window
                     ["type"] = "about",
                     ["version"] = version,
                     ["updateFailed"] = _updateFailed,
+                    ["settings"] = _config.Settings?.DeepClone(),
                 }.ToJsonString());
                 foreach (var t in new[] { "media", "art" })
                     if (_lastByType.TryGetValue(t, out var last)) _web.CoreWebView2.PostWebMessageAsJson(last);
@@ -306,6 +327,26 @@ internal sealed class MainWindow : Window
                 if (_postUpdateMarker != null)
                     try { File.WriteAllText(_postUpdateMarker, version); } catch (Exception e) { Log.Write("marker: " + e.Message); }
                 if (_capture != null) _ = CaptureAndClose();
+                break;
+            case "settings":
+                if (m?["settings"] is JsonObject incoming && incoming.ToJsonString().Length < 20_000)
+                {
+                    _config.Settings = (JsonObject)incoming.DeepClone();
+                    if (_capture == null) _config.Save();
+                    ApplySettings();
+                }
+                break;
+            case "history-add":
+                if (_historyOn) _history.Add(m?["item"]);
+                break;
+            case "history-get":
+                _web.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["type"] = "history", ["items"] = _history.ToJson() }.ToJsonString());
+                break;
+            case "history-clear":
+                _history.Clear();
+                break;
+            case "open-in":
+                if (_library != null) await _library.OpenUrl(m?["service"]?.GetValue<string>() ?? "", m?["url"]?.GetValue<string>() ?? "");
                 break;
             case "overlay":
                 _library?.SetCovered(m?["open"]?.GetValue<bool>() == true);
@@ -388,6 +429,12 @@ internal sealed class MainWindow : Window
                 var top = new WindowInteropHelper(this).Handle;
                 report["children"] = WindowProbe.Children(top);
                 WindowProbe.Save(top, Path.ChangeExtension(c.Png, ".window.png"));
+            }
+            if (shot?.CoreWebView2 != null && c.LibraryEval != null)
+            {
+                // test mode: run a script file inside the tab and keep what it returns (JSON)
+                string result = await shot.CoreWebView2.ExecuteScriptAsync(File.ReadAllText(c.LibraryEval));
+                try { report["eval"] = JsonNode.Parse(result); } catch { report["eval"] = result; }
             }
             if (shot?.CoreWebView2 != null)
             {

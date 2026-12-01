@@ -29,7 +29,8 @@ public static class Program
                 Arg("--library"),
                 Arg("--library-url"),
                 Arg("--fake-library") is { } fake ? Path.GetFullPath(fake) : null,
-                Arg("--act"));
+                Arg("--act"),
+                Arg("--library-eval") is { } script ? Path.GetFullPath(script) : null);
         }
 
         // One Lume at a time: a second launch brings the open window forward instead.

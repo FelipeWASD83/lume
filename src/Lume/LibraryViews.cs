@@ -44,6 +44,52 @@ internal sealed class LibraryViews
 
     public string Current => _current;
 
+    /// <summary>Whether the tabs wear Lume's colors and font (ui\skins\*.css); changes apply to open tabs at once.</summary>
+    public bool Skin
+    {
+        get => _skin;
+        set
+        {
+            if (_skin == value) return;
+            _skin = value;
+            foreach (var (id, view) in _views)
+            {
+                var w = view.CoreWebView2;
+                if (w == null) continue;
+                _ = w.ExecuteScriptAsync($"window.__lumeSkin && window.__lumeSkin.set({(value ? "true" : "false")})");
+                _ = ReplaceSkinScript(id, w);
+            }
+        }
+    }
+    bool _skin = true;
+    readonly Dictionary<string, string> _skinScriptIds = new();
+
+    /// <summary>Pages opened later (reloads, logins, searches) run the script registered now, with the current value.</summary>
+    async Task ReplaceSkinScript(string id, CoreWebView2 w)
+    {
+        if (_skinScriptIds.Remove(id, out var old)) w.RemoveScriptToExecuteOnDocumentCreated(old);
+        var service = Services.FirstOrDefault(s => s.Id == id);
+        string skin = service == null ? "" : SkinScript(service);
+        if (skin != "") _skinScriptIds[id] = await w.AddScriptToExecuteOnDocumentCreatedAsync(skin);
+    }
+
+    /// <summary>The script that adds a service's skin: its CSS with the embedded font, toggled by __lumeSkin.set.</summary>
+    string SkinScript(Service service)
+    {
+        string file = Path.Combine(AppInfo.Folder, "ui", "skins", service.Id + ".css");
+        if (!File.Exists(file)) return "";
+        string font = "data:font/woff2;base64," + Convert.ToBase64String(
+            File.ReadAllBytes(Path.Combine(AppInfo.Folder, "ui", "fonts", "figtree-latin-wght-normal.woff2")));
+        string css = File.ReadAllText(file).Replace("__LUME_FONT__", font);
+        string json = System.Text.Json.JsonSerializer.Serialize(css);
+        return "(() => { if (window.top !== window) return; const css = " + json + "; let on = " + (_skin ? "true" : "false") + ";"
+            + " const apply = () => { let s = document.getElementById('lume-skin');"
+            + " if (!on) { if (s) s.remove(); return; }"
+            + " if (!s) { s = document.createElement('style'); s.id = 'lume-skin'; s.textContent = css; (document.head || document.documentElement).appendChild(s); } };"
+            + " window.__lumeSkin = { set(v) { on = v; apply(); } };"
+            + " if (document.documentElement) apply(); document.addEventListener('DOMContentLoaded', apply); })();";
+    }
+
     /// <summary>Test mode only: serve this folder under the service's host name instead of the real site.</summary>
     public string? TestFolder { get; init; }
 
@@ -105,6 +151,7 @@ internal sealed class LibraryViews
             w.IsMuted = _muted;
             string bridge = File.ReadAllText(Path.Combine(AppInfo.Folder, "ui", "player-bridge.js"));
             await w.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
+            await ReplaceSkinScript(service.Id, w);
             if (TestFolder != null)
                 w.SetVirtualHostNameToFolderMapping(service.Hosts[0], TestFolder, CoreWebView2HostResourceAccessKind.Allow);
             w.WebMessageReceived += (_, e) => OnMessage(service, view, e);
@@ -170,7 +217,42 @@ internal sealed class LibraryViews
         _media.SetEmbedded(new EmbeddedState(
             service.Id, service.Name, Str("title"), Str("artist"), Str("album"), art == "" ? null : art,
             Bool("playing"), Num("position"), Num("duration"), Num("rate") ?? 1, (long)(Num("at") ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
-            Bool("canPlay"), Bool("canNext"), Bool("canPrev"), Bool("canSeek")));
+            Bool("canPlay"), Bool("canNext"), Bool("canPrev"), Bool("canSeek"), ReadQueue(s["queue"])));
+    }
+
+    /// <summary>Up to 60 queue entries, each with only the fields the page shows and an https cover.</summary>
+    static JsonArray? ReadQueue(JsonNode? node)
+    {
+        if (node is not JsonArray list) return null;
+        var queue = new JsonArray();
+        foreach (var n in list.Take(60))
+        {
+            if (n is not JsonObject q) continue;
+            string Text(string k) { var t = q[k] is JsonValue v && v.TryGetValue(out string? x) ? x ?? "" : ""; return t.Length > 300 ? t[..300] : t; }
+            int index = q["index"] is JsonValue iv && iv.TryGetValue(out int i) ? i : -1;
+            if (index < 0) continue;
+            string art = Text("art");
+            queue.Add(new JsonObject
+            {
+                ["index"] = index,
+                ["title"] = Text("title"),
+                ["artist"] = Text("artist"),
+                ["art"] = art.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? art : null,
+                ["current"] = q["current"] is JsonValue cv && cv.TryGetValue(out bool c) && c,
+            });
+        }
+        return queue;
+    }
+
+    /// <summary>Shows a tab on a page of its own service (a search from the history, Spotify's queue).</summary>
+    public async Task OpenUrl(string id, string url)
+    {
+        var service = Services.FirstOrDefault(s => s.Id == id);
+        if (service == null || !Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != "https"
+            || !service.Hosts.Contains(u.Host, StringComparer.OrdinalIgnoreCase)) return;
+        await Show(id);
+        var view = View(id) ?? await Open(service, url);
+        if (view?.CoreWebView2 != null && view.CoreWebView2.Source != url) view.CoreWebView2.Navigate(url);
     }
 
     async Task UpdateIcon(Service service, WebView2 view)
@@ -265,6 +347,24 @@ internal static class ProcessTree
     static extern bool CloseHandle(IntPtr handle);
 
     static readonly Dictionary<int, (int parent, long at)> Cache = new();
+    static readonly Dictionary<int, (string name, long at)> Names = new();
+
+    /// <summary>The process name for a pid ("" when it is gone), cached for a few seconds.</summary>
+    public static string Name(int pid)
+    {
+        long now = Environment.TickCount64;
+        lock (Gate)
+            if (Names.TryGetValue(pid, out var hit) && now - hit.at < 10_000) return hit.name;
+        string name;
+        try { using var p = Process.GetProcessById(pid); name = p.ProcessName; }
+        catch { name = ""; }
+        lock (Gate)
+        {
+            if (Names.Count > 512) Names.Clear();
+            Names[pid] = (name, now);
+        }
+        return name;
+    }
     static readonly object Gate = new();
 
     public static int Parent(int pid)

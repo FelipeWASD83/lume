@@ -18,8 +18,15 @@ Abrir pelo atalho **Lume** no Menu Iniciar. Não precisa configurar nada: toque 
   com a tua conta (o login fica guardado no Lume); depois é navegar na biblioteca e tocar. O que tocar ali aparece
   na aba **Tocando**, com a luz, e os botões do Lume comandam o player da aba. O Spotify funciona na conta grátis
   (com os anúncios do próprio Spotify); o Apple Music precisa de assinatura, como no site.
-- **Menu (os três pontos)**: versão e o botão de procurar atualização, que baixa a versão nova das releases do
-  GitHub, confere o SHA-256 e reinicia; se a nova não abrir, volta sozinho para a anterior.
+- **Histórico e fila**: os botões dos lados dos controles. O histórico guarda o que tocou por pelo menos 20 s, e
+  cada música tem atalho para buscar no Spotify ou no Apple Music. A fila mostra o que vem depois no Apple Music
+  (o Spotify não deixa ler a fila de fora).
+- **Configurações (a engrenagem)**: luz de fundo (cores andando, órbita, só a capa ou desligada) e a intensidade
+  dela, espectro (barras, onda ou desligado), animações, idioma, sempre por cima, histórico, o visual das abas e
+  os apps ignorados. Também tem a versão e o botão de procurar atualização, que baixa a versão nova das releases
+  do GitHub, confere o SHA-256 e reinicia; se a nova não abrir, volta sozinho para a anterior.
+- **Apps ignorados**: o que estiver na lista não aparece no Lume (wallpapers animados, por exemplo). Já vem com o
+  Fundo Vivo, o Wallpaper Engine e o Lively.
 
 O texto da janela sai em português ou em inglês, conforme o idioma do Windows.
 
