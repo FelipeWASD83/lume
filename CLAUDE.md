@@ -104,3 +104,9 @@ Repositório **público** (MIT): nada pessoal entra aqui (máquina, telas, camin
 
 `version.json`, `<Version>` do `Lume.csproj` e o topo do `CHANGELOG.md` andam juntos. Publicar release é feito
 à mão (`tools\publish-release.ps1`).
+
+**Desktop Glow** (setup 1.6.0 em diante): o `desktop-glow` pega o Lume pelo `tools\publish-release.ps1 -BuildOnly
+<pasta>`, que só gera o `lume-<versão>.zip` (o mesmo da release), compilado do último commit, sem falar com o GitHub.
+O setup descompacta em `%LOCALAPPDATA%\Programs\Lume` com o atalho `Lume.lnk` (ícone `icon.ico`), fecha o Lume pela
+janela (instância única `Local\Lume.Single`) e grava só `Settings.language` no `config.json`. Mudar a pasta, o nome
+do atalho, o `icon.ico` ou o `tools\update.ps1` dentro do pacote quebra o setup ou o atualizador depois dele.

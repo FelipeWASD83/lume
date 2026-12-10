@@ -2,6 +2,11 @@
 # Publishing is the maintainer's call: run it by hand.
 # Before: raise the version in version.json, src\Lume\Lume.csproj and CHANGELOG.md, commit and push.
 # Needs gh logged in (gh auth login) with access to the repository.
+#
+# -BuildOnly <folder>: does not talk to GitHub and does not need the commit pushed. Builds lume-<version>.zip into that
+# folder from the last commit (work not committed yet stays out): the same package a release carries, which the
+# Desktop Glow setup installs.
+param([string]$BuildOnly = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -20,6 +25,49 @@ $csproj = Get-Content (Join-Path $root 'src\Lume\Lume.csproj') -Raw -Encoding UT
 if ($csproj -notmatch "<Version>$([regex]::Escape($version))</Version>") { throw "O Lume.csproj não está na versão $version. Acerte antes." }
 $changelog = Get-Content (Join-Path $root 'CHANGELOG.md') -Raw -Encoding UTF8
 if ($changelog -notmatch "## $([regex]::Escape($version)) ") { throw "O CHANGELOG.md não tem a seção da versão $version." }
+
+if ($BuildOnly) {
+    $out = [IO.Path]::GetFullPath($BuildOnly)
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $source = Join-Path $out 'source'
+    if (Test-Path $source) { Remove-Item $source -Recurse -Force }
+    New-Item -ItemType Directory -Force $source | Out-Null
+    # the last commit, nothing that only exists in the folder (the Windows tar: Git Bash's would come first in its PATH)
+    $tar = Join-Path $out 'source.tar'
+    $r = Invoke-Tool git @('archive', '--format=tar', '-o', $tar, 'HEAD')
+    if ($r.code -ne 0) { throw "git archive failed: $($r.output)" }
+    $r = Invoke-Tool "$env:SystemRoot\System32\tar.exe" @('-xf', $tar, '-C', $source)
+    if ($r.code -ne 0) { throw "Could not unpack the exported commit: $($r.output)" }
+    Remove-Item $tar -Force
+    $committed = (Get-Content (Join-Path $source 'version.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    if ($committed -ne $version) { throw "version.json says $version but the last commit says $committed. Commit the version first." }
+
+    $app = Join-Path $out 'Lume'
+    if (Test-Path $app) { Remove-Item $app -Recurse -Force }
+    Write-Host "Lume ${version}: building from the last commit..."
+    $r = Invoke-Tool dotnet @('publish', (Join-Path $source 'src\Lume\Lume.csproj'), '-c', 'Release', '-o', $app, '--nologo', '-v', 'q')
+    if ($r.code -ne 0) { throw "The build failed: $($r.output)" }
+    foreach ($f in 'Lume.exe', 'ui\index.html', 'version.json', 'icon.ico', 'tools\update.ps1') {
+        if (-not (Test-Path (Join-Path $app $f))) { throw "The build left no $f." }
+    }
+    Get-ChildItem $app -Filter *.pdb | Remove-Item -Force
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = Join-Path $out "lume-$version.zip"
+    if (Test-Path $zip) { Remove-Item $zip -Force }
+    # entry by entry with forward slashes, the same names the release zip has
+    $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    try {
+        $cut = (Resolve-Path $app).Path.TrimEnd('\').Length + 1
+        foreach ($f in Get-ChildItem $app -Recurse -File) {
+            $name = $f.FullName.Substring($cut).Replace('\', '/')
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally { $archive.Dispose() }
+    Remove-Item $source, $app -Recurse -Force
+    Write-Host "Package: $zip"
+    exit 0
+}
 
 if ((Invoke-Tool git @('status', '--porcelain')).output) { throw 'Há mudanças não commitadas. Commite antes de publicar.' }
 $r = Invoke-Tool git @('fetch', '-q', 'origin')
